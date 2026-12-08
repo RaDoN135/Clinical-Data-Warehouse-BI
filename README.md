@@ -1,157 +1,209 @@
-# 🏥 Clinical Data Warehouse & BI System  
-**Dimensional Data Warehouse and Business Intelligence Project (MIMIC-IV)**
----
+<div align="center">
 
-## 📦 Project Description
+# Clinical Data Warehouse & Business Intelligence
 
-This project implements a **clinical Data Warehouse (DWH)** designed to support  
-**Business Intelligence (BI)** and advanced analytics for the study of  
-**acid–base and electrolyte disorders** in hospitalized ICU patients.
+**Healthcare Data Engineering · SQL ETL · Dimensional Modeling · MIMIC-IV**
 
-The system integrates heterogeneous clinical data from the **MIMIC-IV database**  
-into a **Kimball-style dimensional model**, enabling reliable analytical queries,  
-dashboards, and a scalable foundation for future machine learning applications.
+A clinical data warehouse designed for the analytical study of acid–base and electrolyte disorders, integrating heterogeneous hospital data into a unified dimensional model.
 
----
+![SQL](https://img.shields.io/badge/SQL-007F86?style=flat-square)
+![MariaDB](https://img.shields.io/badge/MariaDB-003545?style=flat-square&logo=mariadb&logoColor=white)
+![DBeaver](https://img.shields.io/badge/DBeaver-382923?style=flat-square&logo=dbeaver&logoColor=white)
+![Kimball](https://img.shields.io/badge/Modeling-Kimball-334155?style=flat-square)
+![MIMIC-IV](https://img.shields.io/badge/Clinical%20Data-MIMIC--IV-64748B?style=flat-square)
 
-## 🎯 Project Goals
+[Architecture](#data-architecture) · [Star schema](#dimensional-model) · [ETL](#etl-pipeline) · [Quality assurance](#data-quality-assurance) · [Setup](#getting-started) · [Contributors](#contributors)
 
-- 🏗️ Design and implement a **clinical Data Warehouse**
-- 🔄 Integrate multiple clinical data sources into a unified analytical schema
-- 📊 Enable BI reporting, KPIs, and exploratory clinical analysis
-- 🧹 Ensure high **data quality, consistency, and referential integrity**
-- 🚀 Create a scalable data layer for advanced analytics and ML
+</div>
 
 ---
 
-## 🗂️ Data Sources
+## Project overview
 
-The project is based on the **MIMIC-IV** clinical database and includes:
+This collaborative academic project implements a SQL-based clinical Data Warehouse (DWH) to support Business Intelligence (BI) and advanced healthcare analytics. The system consolidates MIMIC-IV clinical records into a Kimball-style dimensional architecture, providing an analytical foundation for exploring acid–base and electrolyte disorders in hospitalized patients.
 
-- Patients  
-- Admissions  
-- Transfers (ICU and care units)  
-- Laboratory events (labevents, d_labitems)  
-- Diagnoses (ICD codes)  
-- OMR (bedside measurements)
+<table>
+<tr>
+<td width="25%" align="center"><strong>3</strong><br>SQL pipeline scripts</td>
+<td width="25%" align="center"><strong>6</strong><br>Dimension tables</td>
+<td width="25%" align="center"><strong>1</strong><br>Central fact table</td>
+<td width="25%" align="center"><strong>1</strong><br>Admission aggregate</td>
+</tr>
+</table>
 
----
+## Data architecture
 
-## 🏛️ Data Architecture
+```mermaid
+flowchart LR
+    subgraph Source["MIMIC-IV"]
+        A[Patients and admissions]
+        B[Transfers]
+        C[Lab events and diagnoses]
+        D[OMR measurements]
+    end
+    A --> E[Staging area]
+    B --> E
+    C --> E
+    D --> E
+    E --> F[Dimensional warehouse]
+    F --> G[Admission-level aggregation]
+    E --> H[Quality assurance]
+    F --> H
+    G --> H
+    G --> I[BI and clinical analytics]
+```
 
-The solution follows a **multi-layer architecture**:
+| Layer | Database or component | Responsibilities |
+| :--- | :--- | :--- |
+| Source | `mimic4` | Clinical records and terminology |
+| Staging | `stage_area` | Extraction, normalization, concept mapping and event integration |
+| Warehouse | `dwh` | Fact and dimension tables, referential integrity and indexes |
+| Aggregation | `agg_disorders_per_admission` | Precomputed event counts and diversity metrics |
+| Quality assurance | `QA.sql` | Reconciliation, duplicate and orphan checks |
 
-1. **Source Layer**  
-   Raw clinical data extracted from MIMIC-IV
+### Source data
 
-2. **Staging Area (area_stage)**  
-   - Landing zone for raw data  
-   - Data cleansing and normalization  
-   - Type conversion and missing value handling  
-   - Preparation for dimensional modeling  
+| MIMIC-IV table | Information |
+| :--- | :--- |
+| `patients` | Demographic attributes |
+| `admissions` | Hospitalization records |
+| `transfers` | Care-unit movements and time intervals |
+| `labevents`, `d_labitems` | Laboratory measurements and concepts |
+| `diagnoses_icd`, `d_icd_diagnoses` | Diagnosis records and ICD terminology |
+| `omr` | Online Medical Record measurements |
 
-3. **Data Warehouse (DWH)**  
-   - Dimensional (Star Schema) design  
-   - Fact and Dimension tables  
-   - Optimized for analytical workloads  
+## Dimensional model
 
----
+The warehouse uses a central clinical-event fact table connected to six dimensions. The fact grain is an individual integrated clinical event, rather than one row per admission. Admission identifiers may be absent for OMR events.
 
-## 🧱 Dimensional Model (Kimball)
+```mermaid
+flowchart TD
+    P[dim_patients] --- F[fact_disorder_events]
+    A[dim_admissions] --- F
+    R[dim_provider] --- F
+    C[dim_concepts] --- F
+    T[dim_date] --- F
+    J[dim_junk_disorder_event] --- F
+    F --> G[agg_disorders_per_admission]
+```
 
-### 🔹 Grain
-- **Hospital admission level**
-- Each fact record represents a clinical event within a specific admission
+| Table | Role | Contents |
+| :--- | :--- | :--- |
+| `dim_patients` | Dimension | Patient identifiers and demographic attributes |
+| `dim_admissions` | Dimension | Admission type, timestamps and insurance |
+| `dim_provider` | Dimension | Care-unit transfers and stay intervals |
+| `dim_concepts` | Dimension | Unified laboratory and diagnosis concepts |
+| `dim_date` | Dimension | Event timestamps and calendar attributes |
+| `dim_junk_disorder_event` | Dimension | Source type, measurement unit and care unit |
+| `fact_disorder_events` | Fact | Integrated laboratory, diagnosis and OMR events |
+| `agg_disorders_per_admission` | Aggregate | Total events, distinct concepts and distinct sources per admission key |
 
-### 🔹 Fact Table
-- **fact_disorder_events**
-  - Unified clinical events from labs, diagnoses, and OMR
-  - Supports longitudinal and cross-sectional analysis
+## ETL pipeline
 
-### 🔹 Dimension Tables
-- **dim_patients** – demographic information  
-- **dim_admissions** – admission-level attributes  
-- **dim_provider** – ICU/unit transfers  
-- **dim_concepts** – unified clinical concepts  
-- **dim_date** – time dimension with derived attributes  
-- **dim_junk_disorder_event** – compact metadata dimension  
-  (event source, measurement unit, care unit)
+The pipeline is implemented in SQL using MariaDB and DBeaver.
 
----
+| Stage | SQL implementation |
+| :--- | :--- |
+| Extract | Retrieve clinical records and terminology from MIMIC-IV |
+| Transform | Standardize timestamps, map clinical concepts, parse numeric OMR values and assign unknown concepts |
+| Integrate | Combine laboratory, diagnosis and OMR events; associate care units using time-based joins |
+| Load | Populate the warehouse, complete date mappings and remove invalid references |
+| Optimize | Create foreign keys, indexes and admission-level aggregates |
+| Validate | Reconcile table counts and inspect consistency, orphans and duplicates |
 
-## 🔄 ETL / ELT Process
+## Repository guide
 
-- SQL-based transformations using **MariaDB** and **DBeaver**
-- Data cleansing and standardization:
-  - Handling missing or invalid timestamps
-  - Normalizing clinical concept identifiers
-  - Converting textual values to numeric measurements
-- Referential integrity enforcement
-- Automatic completion of the date dimension
-- Clear separation between staging and final DWH layers
+```text
+Clinical-Data-Warehouse-BI/
+├── Stage_area.sql   # Source integration and staging transformations
+├── DWH.sql          # Dimensional warehouse and aggregation
+├── QA.sql           # Data quality validation queries
+└── README.md        # Architecture and project documentation
+```
 
----
+| Execution order | File | Purpose |
+| :---: | :--- | :--- |
+| 01 | [Stage_area.sql](Stage_area.sql) | Create the staging schema, extract and transform source records |
+| 02 | [DWH.sql](DWH.sql) | Build the warehouse, enforce relationships and create aggregates |
+| 03 | [QA.sql](QA.sql) | Run reconciliation and quality-control queries |
 
-## 📊 Data Aggregation
+## Data quality assurance
 
-To improve analytical performance, an aggregation table was created:
+The QA script implements checks for:
 
-- **admission_per_disorders_agg**
-  - Aggregates clinical events per admission
-  - Pre-calculated metrics:
-    - Total number of clinical events
-    - Number of unique clinical concepts
-    - Number of data sources per admission
+- Row-count differences between staging and warehouse tables.
+- Consistency between total fact events and aggregate event totals.
+- Missing dimension references in the fact table.
+- Duplicate keys in selected dimension tables.
 
-This table enables fast BI queries and dashboarding.
+The warehouse build also performs orphan-record cleanup, completes missing date entries and enforces foreign-key relationships. Nullable references should be interpreted separately from invalid references when reviewing QA outputs.
 
----
+## Business Intelligence applications
 
-## ✅ Data Quality Assurance
+The warehouse provides a foundation for future analytical work:
 
-Quality checks implemented across the pipeline include:
+| Application | Intended use |
+| :--- | :--- |
+| Clinical exploration | Investigate acid–base and electrolyte-related concepts |
+| Hospital analytics | Compare events across admissions, care units and time periods |
+| Reporting | Build admission-level summaries and operational KPIs |
+| Predictive analytics | Prepare features for future risk prediction and machine learning |
 
-- Row count validation between staging and DWH
-- Orphan record detection and cleanup
-- Duplicate detection in dimension tables
-- Referential integrity validation (foreign keys)
-- Consistency checks between fact and aggregation tables
+The original project documentation also identifies Snowflake, Power BI and Excel as associated tools. This repository contains the SQL warehouse pipeline, not Snowflake deployments, BI dashboard files or trained machine learning models.
 
----
+## Getting started
 
-## 📈 Business Intelligence Use Cases
+### Requirements
 
-The Data Warehouse enables:
+- MariaDB with support for the SQL features used in the scripts.
+- DBeaver or another compatible SQL client.
+- Authorized access to MIMIC-IV and a local source schema named `mimic4` with the expected source tables.
+- Permission to create and modify the staging and warehouse schemas.
 
-- Epidemiological analysis of acid–base and electrolyte disorders  
-- Identification of clinical risk factors  
-- Monitoring disorder progression during hospitalization  
-- Outcome analysis (length of stay, ICU utilization, mortality)  
-- BI dashboards and KPI reporting  
-- Foundation for future **machine learning and predictive analytics**
+```bash
+git clone https://github.com/RaDoN135/Clinical-Data-Warehouse-BI.git
+cd Clinical-Data-Warehouse-BI
+```
 
----
+Run the SQL files in the execution order above, reviewing schema names and source mappings first.
 
-## 🛠 Technologies Used
+> **Important:** The staging and warehouse scripts contain `DROP DATABASE IF EXISTS` statements and other destructive operations. Execute only in a dedicated development database where replacing these schemas is intentional.
 
-- **Databases & DWH**: MariaDB, Snowflake  
-- **ETL & SQL**: SQL, DBeaver  
-- **BI & Visualization**: Power BI, Excel  
-- **Data Modeling**: Kimball dimensional modeling  
-- **Source Data**: MIMIC-IV  
+## Data governance & limitations
 
----
+MIMIC-IV is available through [PhysioNet](https://physionet.org/content/mimiciv/) subject to applicable access and data-use requirements. No patient-level datasets or database exports are included in this repository.
 
-## 🚀 Future Enhancements
+The clinical concept selection uses keyword-based mappings. Laboratory and diagnosis rows that do not match a selected concept can still be retained under the unknown concept. Disorder-specific cohorts therefore require explicit analytical filtering and validation. The SQL scripts and their QA outcomes have not been independently re-executed for this repository copy.
 
-- Integration of additional clinical variables  
-  (vital signs, fluid balance, renal function)
-- Advanced missing-data imputation and anomaly detection
-- Machine learning models for early risk prediction
-- Integration with real-time clinical decision support systems
+This is an academic data engineering project, not a clinically validated decision-support system.
 
----
+## Future directions
 
-## 👤 Author
+Additional clinical variables, improved concept mapping, anomaly detection, BI dashboards and predictive modeling are potential extensions.
 
-Developed by: **Leemc7**
+## Contributors
+
+<table>
+<tr>
+<td align="center" width="50%">
+<strong><a href="https://github.com/RaDoN135">Raz Dadon</a></strong><br>
+Project collaborator
+</td>
+<td align="center" width="50%">
+<strong><a href="https://github.com/Leemc7">Lee Menchel Cohen</a></strong><br>
+Project collaborator
+</td>
+</tr>
+</table>
+
+This is a collaborative academic project. The original project repository is available at [Leemc7/Clinical-Data-Warehouse-BI](https://github.com/Leemc7/Clinical-Data-Warehouse-BI). The SQL files are preserved from the original project snapshot; the repository's README has been adapted for this portfolio.
+
+## Rights
+
+No explicit open-source license is included. Project materials remain subject to the rights of their respective contributors, and MIMIC-IV data are governed by their applicable access and reuse conditions.
+
+<div align="center">
+
+<sub>Clinical data engineering for better healthcare analytics.</sub>
+
+</div>
