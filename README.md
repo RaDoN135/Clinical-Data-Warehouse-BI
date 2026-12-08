@@ -190,7 +190,7 @@ Additional clinical variables, improved concept mapping, anomaly detection, BI d
 Project collaborator
 </td>
 <td align="center" width="50%">
-<strong><a href="https://github.com/Leemc7">Lee Menchel Cohen</a></strong><br>
+<strong><a href="https://github.com/Leemc7">Leemc7</a></strong><br>
 Project collaborator
 </td>
 </tr>
